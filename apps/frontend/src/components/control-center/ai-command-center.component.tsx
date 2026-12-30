@@ -1,14 +1,20 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { useToaster } from '@gitroom/react/toaster/toaster';
 
 const EXAMPLE_PROMPTS = [
   'Show all my connected social accounts and check their health.',
-  'Check the status of today\'s scheduled posts.',
+  "Check the status of today's scheduled posts.",
   'Create a 7-day jewellery campaign draft for approval.',
   'Show failed n8n workflow executions.',
+];
+
+const CLAUDE_MODELS = [
+  { id: 'claude-sonnet-4-20250514', label: 'Claude Sonnet 4' },
+  { id: 'claude-3-7-sonnet-latest', label: 'Claude 3.7 Sonnet' },
+  { id: 'claude-3-5-haiku-latest', label: 'Claude 3.5 Haiku' },
 ];
 
 export const AiCommandCenterComponent: React.FC = () => {
@@ -20,9 +26,44 @@ export const AiCommandCenterComponent: React.FC = () => {
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [messages, setMessages] = useState<any[]>([]);
   const [drafts, setDrafts] = useState<any[]>([]);
+
+  // Composer state
   const [input, setInput] = useState('');
-  const [mediaUrl, setMediaUrl] = useState('');
+  const [attachments, setAttachments] = useState<Array<{ url: string; type: string; name: string }>>([]);
+  const [uploading, setUploading] = useState(false);
   const [sending, setSending] = useState(false);
+  const [listening, setListening] = useState(false);
+
+  // + Menu & Popover / Modal state
+  const [plusMenuOpen, setPlusMenuOpen] = useState(false);
+  const [connectorsOpen, setConnectorsOpen] = useState(false);
+  const [mediaPickerOpen, setMediaPickerOpen] = useState(false);
+  const [mediaItems, setMediaItems] = useState<any[]>([]);
+
+  // Live overview / connector state
+  const [overview, setOverview] = useState<any>(null);
+  const [selectedModel, setSelectedModel] = useState('claude-sonnet-4-20250514');
+  const [claudeKey, setClaudeKey] = useState('');
+  const [remoteMcpUrl, setRemoteMcpUrl] = useState('');
+  const [n8nBaseUrl, setN8nBaseUrl] = useState('');
+  const [n8nApiKey, setN8nApiKey] = useState('');
+  const [connectorBusy, setConnectorBusy] = useState(false);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const loadOverview = useCallback(async () => {
+    const res = await fetch('/integration-manager/overview');
+    if (res.ok) {
+      const data = await res.json();
+      setOverview(data);
+      const claude = (data.connections || []).find((c: any) => c.provider === 'claude_api');
+      if (claude?.config?.model) setSelectedModel(claude.config.model);
+      if (claude?.config?.remoteMcpUrl) setRemoteMcpUrl(claude.config.remoteMcpUrl);
+      const n8n = (data.connections || []).find((c: any) => c.provider === 'n8n_mcp');
+      if (n8n?.config?.baseUrl) setN8nBaseUrl(n8n.config.baseUrl);
+    }
+  }, [fetch]);
 
   const loadConversations = useCallback(async () => {
     const res = await fetch('/integration-manager/chat/conversations');
@@ -47,9 +88,143 @@ export const AiCommandCenterComponent: React.FC = () => {
   );
 
   useEffect(() => {
+    loadOverview();
     loadConversations();
     loadDrafts();
-  }, [loadConversations, loadDrafts]);
+  }, [loadOverview, loadConversations, loadDrafts]);
+
+  // Ctrl+U shortcut for file upload + click-outside to close + menu
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'u') {
+        e.preventDefault();
+        fileInputRef.current?.click();
+      }
+    };
+    const onMouseDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setPlusMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('mousedown', onMouseDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('mousedown', onMouseDown);
+    };
+  }, []);
+
+  const claudeConn = overview?.connections?.find((c: any) => c.provider === 'claude_api');
+  const n8nConn = overview?.connections?.find((c: any) => c.provider === 'n8n_mcp');
+  const disconnectedCount = (claudeConn?.status === 'connected' ? 0 : 1) + (n8nConn?.status === 'connected' ? 0 : 1);
+
+  const handleFileUpload = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setUploading(true);
+    setPlusMenuOpen(false);
+    try {
+      for (const file of Array.from(files)) {
+        const fd = new FormData();
+        fd.append('file', file);
+        const res = await fetch('/media/upload-simple', { method: 'POST', body: fd });
+        if (!res.ok) throw new Error(`Upload failed for ${file.name}`);
+        const data = await res.json();
+        const url = data.path || data.url;
+        if (url) {
+          setAttachments((prev) => [
+            ...prev,
+            { url, type: file.type.startsWith('video') ? 'video' : 'image', name: file.name },
+          ]);
+        }
+      }
+      toast.show('Media uploaded and attached!');
+    } catch (err: any) {
+      toast.show(err.message || 'Upload failed', 'warning');
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const openMediaLibrary = async () => {
+    setPlusMenuOpen(false);
+    setMediaPickerOpen(true);
+    const res = await fetch('/media?page=1');
+    if (res.ok) {
+      const data = await res.json();
+      setMediaItems(data.results || data || []);
+    }
+  };
+
+  const startVoiceInput = () => {
+    const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRec) {
+      toast.show('Voice input is not supported in this browser.', 'warning');
+      return;
+    }
+    const rec = new SpeechRec();
+    rec.lang = 'en-US';
+    rec.interimResults = false;
+    setListening(true);
+    rec.onresult = (event: any) => {
+      const transcript = event.results?.[0]?.[0]?.transcript || '';
+      if (transcript) setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
+    };
+    rec.onend = () => setListening(false);
+    rec.onerror = () => setListening(false);
+    rec.start();
+  };
+
+  const saveClaudeConnector = async () => {
+    setConnectorBusy(true);
+    try {
+      const res = await fetch('/integration-manager/claude/configure', {
+        method: 'POST',
+        body: JSON.stringify({ apiKey: claudeKey || undefined, model: selectedModel, remoteMcpUrl }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || data.error || 'Failed to connect Claude');
+      setClaudeKey('');
+      toast.show(data.connected ? 'Claude AI connected!' : `Saved, test status: ${data.error || data.status}`);
+      await loadOverview();
+    } catch (e: any) {
+      toast.show(e.message, 'warning');
+    } finally {
+      setConnectorBusy(false);
+    }
+  };
+
+  const saveN8nConnector = async () => {
+    setConnectorBusy(true);
+    try {
+      const res = await fetch('/integration-manager/n8n/configure', {
+        method: 'POST',
+        body: JSON.stringify({ baseUrl: n8nBaseUrl, apiKey: n8nApiKey || undefined }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || data.error || 'Failed to connect n8n');
+      setN8nApiKey('');
+      toast.show(data.connected ? `n8n Cloud connected (${(data.workflows || []).length} workflows)!` : 'n8n settings saved');
+      await loadOverview();
+    } catch (e: any) {
+      toast.show(e.message, 'warning');
+    } finally {
+      setConnectorBusy(false);
+    }
+  };
+
+  const toggleMcpTool = async (permId: string, enabled: boolean) => {
+    const res = await fetch(`/integration-manager/tools/${permId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ enabled }),
+    });
+    if (!res.ok) {
+      const d = await res.json();
+      toast.show(d.message || 'Blocked by security policy', 'warning');
+      return;
+    }
+    await loadOverview();
+  };
 
   const newConversation = () => {
     setActiveConvId(null);
@@ -61,15 +236,18 @@ export const AiCommandCenterComponent: React.FC = () => {
     if (!msgText || sending) return;
     setSending(true);
 
-    const attachments = mediaUrl.trim() ? [{ url: mediaUrl.trim(), type: 'media' }] : [];
-    setMessages((prev) => [...prev, { id: 'temp_' + Date.now(), role: 'user', content: msgText, attachments, toolCalls: [] }]);
+    const currentAttachments = [...attachments];
+    setMessages((prev) => [
+      ...prev,
+      { id: 'temp_' + Date.now(), role: 'user', content: msgText, attachments: currentAttachments, toolCalls: [] },
+    ]);
     setInput('');
-    setMediaUrl('');
+    setAttachments([]);
 
     try {
       const res = await fetch('/integration-manager/chat/message', {
         method: 'POST',
-        body: JSON.stringify({ conversationId: activeConvId || undefined, message: msgText, attachments }),
+        body: JSON.stringify({ conversationId: activeConvId || undefined, message: msgText, attachments: currentAttachments }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || data.error || 'Claude request failed');
@@ -88,7 +266,7 @@ export const AiCommandCenterComponent: React.FC = () => {
   const approveDraft = async (id: string) => {
     const res = await fetch(`/integration-manager/drafts/${id}/approve`, {
       method: 'POST',
-      body: JSON.stringify({ reviewNote: 'Approved in AI Command Center' }),
+      body: JSON.stringify({ reviewNote: 'Approved in SMCC-AI Command Center' }),
     });
     const data = await res.json();
     if (!res.ok) {
@@ -111,15 +289,40 @@ export const AiCommandCenterComponent: React.FC = () => {
   const pendingCount = drafts.filter((d) => d.status === 'pending_approval').length;
 
   return (
-    <div className="flex flex-col h-full w-full p-5 gap-4 text-textColor">
+    <div className="flex flex-col h-full w-full p-5 gap-4 text-textColor relative">
+      {/* Hidden native file input for Upload (Ctrl+U) */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        accept="image/*,video/*"
+        className="hidden"
+        onChange={(e) => handleFileUpload(e.target.files)}
+      />
+
+      {/* Top Header */}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
-          <h1 className="text-xl font-bold">AI Command Center</h1>
+          <h1 className="text-xl font-bold">SMCC-AI Command Center</h1>
           <p className="text-xs text-gray-400">
-            Control accounts, campaigns, drafts, and n8n status via Claude MCP. All publishing requires human approval.
+            Control social accounts, campaigns, drafts, and n8n workflows with Claude MCP. All publishing requires human approval.
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setConnectorsOpen(true)}
+            className="px-3 py-2 rounded-lg border border-tableBorder text-xs flex items-center gap-2 hover:bg-boxHover"
+          >
+            <span>Connectors</span>
+            {disconnectedCount > 0 ? (
+              <span className="px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[10px]">
+                ⚠ {disconnectedCount}
+              </span>
+            ) : (
+              <span className="w-2 h-2 rounded-full bg-emerald-400" />
+            )}
+          </button>
           <button
             type="button"
             onClick={() => setView('chat')}
@@ -164,19 +367,19 @@ export const AiCommandCenterComponent: React.FC = () => {
             </div>
           </div>
 
-          {/* Chat Area */}
+          {/* Chat Area + Sleek Rounded Composer */}
           <div className="flex-1 rounded-xl border border-tableBorder bg-newBgColorInner flex flex-col overflow-hidden">
-            <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-3">
+            <div className="flex-1 overflow-y-auto p-5 flex flex-col gap-3">
               {messages.length === 0 ? (
                 <div className="my-auto text-center max-w-lg mx-auto">
-                  <div className="text-sm font-semibold mb-2">Ask Claude to manage your social media operations</div>
+                  <div className="text-base font-semibold mb-2">How can I help you today?</div>
                   <div className="grid grid-cols-1 gap-2 mt-3">
                     {EXAMPLE_PROMPTS.map((p) => (
                       <button
                         key={p}
                         type="button"
                         onClick={() => sendMessage(p)}
-                        className="text-left text-xs px-3 py-2.5 rounded-lg border border-tableBorder hover:bg-boxHover"
+                        className="text-left text-xs px-3.5 py-2.5 rounded-xl border border-tableBorder hover:bg-boxHover transition"
                       >
                         “{p}”
                       </button>
@@ -187,11 +390,20 @@ export const AiCommandCenterComponent: React.FC = () => {
                 messages.map((m) => (
                   <div key={m.id} className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}>
                     <div
-                      className={`max-w-[82%] rounded-xl px-4 py-3 text-sm whitespace-pre-wrap ${
+                      className={`max-w-[82%] rounded-2xl px-4 py-3 text-sm whitespace-pre-wrap ${
                         m.role === 'user' ? 'bg-btnPrimary text-white' : 'bg-newBgColor border border-tableBorder text-textColor'
                       }`}
                     >
                       {m.content}
+                      {m.attachments?.length > 0 && (
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {m.attachments.map((att: any, idx: number) => (
+                            <span key={idx} className="px-2 py-0.5 rounded-md bg-black/25 text-[11px]">
+                              📎 {att.name || att.url}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                       {m.toolCalls?.length > 0 && (
                         <div className="mt-3 pt-2 border-t border-tableBorder flex flex-wrap gap-1.5">
                           {m.toolCalls.map((tc: any, idx: number) => (
@@ -207,31 +419,191 @@ export const AiCommandCenterComponent: React.FC = () => {
               )}
             </div>
 
-            {/* Composer */}
-            <div className="border-t border-tableBorder p-3 flex flex-col gap-2 bg-newBgColor">
-              <input
-                type="url"
-                value={mediaUrl}
-                onChange={(e) => setMediaUrl(e.target.value)}
-                placeholder="Optional image/video attachment URL..."
-                className="w-full rounded-lg border border-tableBorder bg-newBgColorInner px-3 py-1.5 text-xs text-textColor"
-              />
-              <div className="flex gap-2">
-                <input
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && sendMessage()}
-                  placeholder="Ask Claude to inspect accounts, plan a campaign, or draft posts..."
-                  className="flex-1 rounded-lg border border-tableBorder bg-newBgColorInner px-3 py-2 text-sm text-textColor"
-                />
-                <button
-                  type="button"
-                  disabled={sending}
-                  onClick={() => sendMessage()}
-                  className="px-5 py-2 rounded-lg bg-btnPrimary text-white text-sm font-semibold"
-                >
-                  {sending ? 'Running...' : 'Send'}
-                </button>
+            {/* Modern Rounded Composer Box (with + button popover, model selector, voice & send) */}
+            <div className="p-4 pt-2">
+              <div className="max-w-4xl mx-auto relative">
+                {/* Attachment Chips */}
+                {attachments.length > 0 && (
+                  <div className="flex flex-wrap gap-2 mb-2">
+                    {attachments.map((att, i) => (
+                      <div
+                        key={i}
+                        className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[#242429] border border-[#3a3a44] text-xs text-gray-200"
+                      >
+                        <span>{att.type === 'video' ? '🎬' : '🖼️'}</span>
+                        <span className="max-w-[180px] truncate">{att.name}</span>
+                        <button
+                          type="button"
+                          onClick={() => setAttachments((prev) => prev.filter((_, idx) => idx !== i))}
+                          className="text-gray-400 hover:text-white ml-1"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* + Floating Popover Menu */}
+                {plusMenuOpen && (
+                  <div
+                    ref={menuRef}
+                    className="absolute bottom-[calc(100%+10px)] left-0 w-64 rounded-2xl bg-[#26262a] border border-[#3a3a42] shadow-2xl p-1.5 z-50 text-sm text-gray-100"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-white/10 transition text-left"
+                    >
+                      <span className="flex items-center gap-3">
+                        <span className="text-base">↑</span>
+                        <span>{uploading ? 'Uploading...' : 'Upload'}</span>
+                      </span>
+                      <span className="text-xs text-gray-400">Ctrl+U</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={openMediaLibrary}
+                      className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-white/10 transition text-left"
+                    >
+                      <span className="flex items-center gap-3">
+                        <span className="text-base">@</span>
+                        <span>Media &amp; assets</span>
+                      </span>
+                    </button>
+
+                    <div className="my-1 border-t border-white/10" />
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPlusMenuOpen(false);
+                        setConnectorsOpen(true);
+                      }}
+                      className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-white/10 transition text-left"
+                    >
+                      <span className="flex items-center gap-3">
+                        <span className="text-base">🔌</span>
+                        <span>Connectors &amp; MCP</span>
+                      </span>
+                      <span className="flex items-center gap-1.5">
+                        {disconnectedCount > 0 ? (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-xs">
+                            ⚠ {disconnectedCount}
+                          </span>
+                        ) : (
+                          <span className="text-emerald-400 text-xs">✓</span>
+                        )}
+                        <span className="text-gray-400">›</span>
+                      </span>
+                    </button>
+
+                    <a
+                      href="/settings?tab=integrations"
+                      className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-white/10 transition text-left text-gray-100 no-underline"
+                    >
+                      <span className="flex items-center gap-3">
+                        <span className="text-base">⚙️</span>
+                        <span>Integration Settings</span>
+                      </span>
+                      <span className="text-gray-400">›</span>
+                    </a>
+                  </div>
+                )}
+
+                {/* Rounded Composer Card */}
+                <div className="rounded-[22px] bg-[#242428] border border-[#3a3a42] focus-within:border-[#6d28d9] transition px-4 pt-3.5 pb-2.5 shadow-lg">
+                  <textarea
+                    rows={2}
+                    value={input}
+                    onChange={(e) => setInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        sendMessage();
+                      }
+                    }}
+                    placeholder="How can I help you today?"
+                    className="w-full bg-transparent text-sm text-gray-100 placeholder-gray-400 outline-none resize-none leading-relaxed"
+                  />
+
+                  <div className="flex items-center justify-between mt-2">
+                    <div className="flex items-center gap-2">
+                      {/* + Button */}
+                      <button
+                        type="button"
+                        onClick={() => setPlusMenuOpen((v) => !v)}
+                        title="Upload, Media, Claude & n8n Connectors"
+                        className="w-8 h-8 rounded-full hover:bg-white/10 flex items-center justify-center text-xl text-gray-200 transition"
+                      >
+                        +
+                      </button>
+
+                      {/* Inline Model Selector Pill */}
+                      <select
+                        value={selectedModel}
+                        onChange={(e) => setSelectedModel(e.target.value)}
+                        className="bg-[#1b1b20] border border-[#35353f] rounded-full px-3 py-1 text-xs text-gray-200 outline-none cursor-pointer"
+                      >
+                        {CLAUDE_MODELS.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.label}
+                          </option>
+                        ))}
+                      </select>
+
+                      {/* Quick Claude Status Indicator */}
+                      <button
+                        type="button"
+                        onClick={() => setConnectorsOpen(true)}
+                        className={`px-2.5 py-1 rounded-full text-[11px] border ${
+                          claudeConn?.status === 'connected'
+                            ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                            : 'bg-amber-500/15 border-amber-500/35 text-amber-300'
+                        }`}
+                      >
+                        {claudeConn?.status === 'connected' ? '● Claude Connected' : '⚠ Connect Claude'}
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      {/* Voice Mic Button */}
+                      <button
+                        type="button"
+                        onClick={startVoiceInput}
+                        title="Voice input"
+                        className={`w-8 h-8 rounded-full flex items-center justify-center transition ${
+                          listening ? 'bg-red-500/30 text-red-300' : 'hover:bg-white/10 text-gray-300'
+                        }`}
+                      >
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                          <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
+                          <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                          <line x1="12" y1="19" x2="12" y2="23" />
+                        </svg>
+                      </button>
+
+                      {/* Send Button */}
+                      <button
+                        type="button"
+                        disabled={sending || (!input.trim() && attachments.length === 0)}
+                        onClick={() => sendMessage()}
+                        title="Send message"
+                        className="w-8 h-8 rounded-full bg-btnPrimary hover:opacity-90 disabled:opacity-40 text-white flex items-center justify-center transition"
+                      >
+                        {sending ? (
+                          <span className="text-xs">…</span>
+                        ) : (
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
+                            <line x1="12" y1="19" x2="12" y2="5" />
+                            <polyline points="5 12 12 5 19 12" />
+                          </svg>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -269,6 +641,144 @@ export const AiCommandCenterComponent: React.FC = () => {
               </div>
             ))
           )}
+        </div>
+      )}
+
+      {/* Inline Connectors, Model & MCP Tools Modal */}
+      {connectorsOpen && (
+        <div className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
+          <div className="w-full max-w-2xl max-h-[85vh] overflow-y-auto rounded-2xl bg-[#1b1b20] border border-[#34343f] p-5 flex flex-col gap-5 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-bold text-white">Connectors, Models &amp; MCP Tools</h2>
+                <p className="text-xs text-gray-400">Connect Claude AI, n8n Cloud, and manage MCP tool permissions without leaving AI Center.</p>
+              </div>
+              <button type="button" onClick={() => setConnectorsOpen(false)} className="text-gray-400 hover:text-white text-lg px-2">
+                ✕
+              </button>
+            </div>
+
+            {/* Claude AI Connector */}
+            <div className="rounded-xl border border-[#32323d] bg-[#141418] p-4 flex flex-col gap-3">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-semibold">Claude AI (Anthropic API)</span>
+                <span className={`px-2 py-0.5 rounded-full text-[11px] ${claudeConn?.status === 'connected' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-zinc-700 text-gray-300'}`}>
+                  {claudeConn?.status || 'disconnected'}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                <input
+                  type="password"
+                  value={claudeKey}
+                  onChange={(e) => setClaudeKey(e.target.value)}
+                  placeholder={claudeConn?.hasCredentials ? 'API key saved (paste new to update)' : 'Anthropic API Key (sk-ant-...)'}
+                  className="rounded-lg border border-[#32323d] bg-[#1e1e24] px-3 py-2 text-xs text-white"
+                />
+                <select
+                  value={selectedModel}
+                  onChange={(e) => setSelectedModel(e.target.value)}
+                  className="rounded-lg border border-[#32323d] bg-[#1e1e24] px-3 py-2 text-xs text-white"
+                >
+                  {CLAUDE_MODELS.map((m) => (
+                    <option key={m.id} value={m.id}>{m.label} ({m.id})</option>
+                  ))}
+                </select>
+              </div>
+              <input
+                type="url"
+                value={remoteMcpUrl}
+                onChange={(e) => setRemoteMcpUrl(e.target.value)}
+                placeholder="Optional Remote MCP Server URL"
+                className="rounded-lg border border-[#32323d] bg-[#1e1e24] px-3 py-2 text-xs text-white"
+              />
+              <button type="button" disabled={connectorBusy} onClick={saveClaudeConnector} className="self-start px-4 py-1.5 rounded-lg bg-btnPrimary text-white text-xs font-semibold">
+                {connectorBusy ? 'Connecting...' : 'Save & Connect Claude'}
+              </button>
+            </div>
+
+            {/* n8n Cloud Connector */}
+            <div className="rounded-xl border border-[#32323d] bg-[#141418] p-4 flex flex-col gap-3">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-semibold">n8n Cloud &amp; MCP</span>
+                <span className={`px-2 py-0.5 rounded-full text-[11px] ${n8nConn?.status === 'connected' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-zinc-700 text-gray-300'}`}>
+                  {n8nConn?.status || 'disconnected'}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                <input
+                  type="url"
+                  value={n8nBaseUrl}
+                  onChange={(e) => setN8nBaseUrl(e.target.value)}
+                  placeholder="https://your-workspace.app.n8n.cloud"
+                  className="rounded-lg border border-[#32323d] bg-[#1e1e24] px-3 py-2 text-xs text-white"
+                />
+                <input
+                  type="password"
+                  value={n8nApiKey}
+                  onChange={(e) => setN8nApiKey(e.target.value)}
+                  placeholder={n8nConn?.hasCredentials ? 'API key saved (paste new to update)' : 'n8n Cloud API Key'}
+                  className="rounded-lg border border-[#32323d] bg-[#1e1e24] px-3 py-2 text-xs text-white"
+                />
+              </div>
+              <button type="button" disabled={connectorBusy} onClick={saveN8nConnector} className="self-start px-4 py-1.5 rounded-lg bg-btnPrimary text-white text-xs font-semibold">
+                {connectorBusy ? 'Connecting...' : 'Save & Connect n8n'}
+              </button>
+            </div>
+
+            {/* MCP Tool Permissions */}
+            {claudeConn?.toolPermissions?.length > 0 && (
+              <div className="rounded-xl border border-[#32323d] bg-[#141418] p-4 flex flex-col gap-2">
+                <div className="text-xs font-semibold text-white">Enabled MCP Tools</div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                  {claudeConn.toolPermissions.map((tp: any) => (
+                    <label key={tp.id} className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#1e1e24] border border-[#32323d] text-xs cursor-pointer">
+                      <span className="font-mono">{tp.toolName}</span>
+                      <input
+                        type="checkbox"
+                        checked={tp.enabled}
+                        onChange={(e) => toggleMcpTool(tp.id, e.target.checked)}
+                        className="h-4 w-4 accent-purple-600"
+                      />
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Media Library Picker Modal */}
+      {mediaPickerOpen && (
+        <div className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
+          <div className="w-full max-w-xl max-h-[75vh] overflow-y-auto rounded-2xl bg-[#1b1b20] border border-[#34343f] p-5 flex flex-col gap-4 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold text-white">Attach from Media Library</h2>
+              <button type="button" onClick={() => setMediaPickerOpen(false)} className="text-gray-400 hover:text-white">
+                ✕
+              </button>
+            </div>
+            {mediaItems.length === 0 ? (
+              <div className="text-xs text-gray-400 py-8 text-center">No media uploaded yet. Use + → Upload (Ctrl+U) to upload images or videos.</div>
+            ) : (
+              <div className="grid grid-cols-3 gap-3">
+                {mediaItems.map((m: any) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      setAttachments((prev) => [...prev, { url: m.path, type: 'image', name: m.name || 'media' }]);
+                      setMediaPickerOpen(false);
+                    }}
+                    className="rounded-lg border border-[#32323d] overflow-hidden hover:border-purple-500 text-left bg-[#141418]"
+                  >
+                    <img src={m.path} alt={m.name || 'media'} className="w-full h-24 object-cover" />
+                    <div className="p-1.5 text-[11px] truncate text-gray-300">{m.name || 'Media'}</div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>
