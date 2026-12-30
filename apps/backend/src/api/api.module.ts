@@ -59,8 +59,10 @@ import { OauthProvider } from '@gitroom/backend/services/auth/providers/oauth.pr
 import { StripeController } from '@gitroom/backend/api/routes/stripe.controller';
 import { IntegrationManagerController } from '@gitroom/backend/api/routes/integration-manager.controller';
 import { IntegrationManagerCallbackController } from '@gitroom/backend/api/routes/integration-manager-callback.controller';
+import { RemoteMcpController } from '@gitroom/backend/api/routes/remote-mcp.controller';
 import { IntegrationManagerService } from '@gitroom/backend/services/control-center/integration-manager.service';
 import { AiCommandCenterService } from '@gitroom/backend/services/control-center/ai-command-center.service';
+import { RemoteMcpService } from '@gitroom/backend/services/control-center/remote-mcp.service';
 
 const authenticatedController = [
   UsersController,
@@ -108,6 +110,7 @@ const authenticatedController = [
         MediaWidgetController,
         ClippingWidgetController,
         IntegrationManagerCallbackController,
+        RemoteMcpController,
         ...authenticatedController,
       ],
   providers: [
@@ -135,6 +138,7 @@ const authenticatedController = [
     OauthProvider,
     IntegrationManagerService,
     AiCommandCenterService,
+    RemoteMcpService,
   ],
   get exports() {
     return [...this.imports, ...this.providers];
