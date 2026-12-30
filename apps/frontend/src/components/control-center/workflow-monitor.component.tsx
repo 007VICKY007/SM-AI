@@ -128,7 +128,7 @@ export const WorkflowMonitorComponent: React.FC = () => {
         <div>
           <h1 className="text-xl font-bold">n8n Workflow Monitor</h1>
           <p className="text-xs text-gray-400">
-            Connect n8n Cloud and watch every workflow execution, node step, and error live inside Postiz.
+            Connect n8n Cloud and watch every workflow execution, node step, and error live inside SocialAI Control Center.
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">

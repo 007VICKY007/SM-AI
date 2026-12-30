@@ -225,7 +225,7 @@ export const IntegrationManagerComponent: React.FC = () => {
       <div>
         <h2 className="text-xl font-semibold text-textColor">Integration Manager</h2>
         <p className="text-xs text-gray-400 mt-1">
-          Connect Claude AI (Anthropic API + MCP), n8n Cloud Automation, and verify Postiz Publishing API connectivity. All secrets are encrypted at rest on the backend.
+          Connect Claude AI (Anthropic API + MCP), n8n Cloud Automation, Facebook Pages, and verify Publishing Engine connectivity. All secrets are encrypted at rest on the backend.
         </p>
       </div>
 
@@ -459,7 +459,7 @@ export const IntegrationManagerComponent: React.FC = () => {
           <div>
             <h3 className="text-base font-semibold text-textColor">Facebook Pages (Meta Login for Business)</h3>
             <p className="text-xs text-gray-400">
-              Connect multiple company Facebook Pages independently using Postiz&apos;s native OAuth flow and publishing engine.
+              Connect multiple company Facebook Pages independently using Facebook Login for Business and the built-in publishing engine.
             </p>
           </div>
           <span className={`px-3 py-1 rounded-full text-xs font-medium ${badgeClass(facebookPages.length > 0 ? 'connected' : 'disconnected')}`}>
@@ -526,12 +526,12 @@ export const IntegrationManagerComponent: React.FC = () => {
         )}
       </div>
 
-      {/* Card D: Postiz Publishing API */}
+      {/* Card D: SocialAI Publishing Engine API */}
       <div className="rounded-xl border border-tableBorder bg-newBgColor p-5 flex flex-col gap-3">
         <div className="flex items-center justify-between gap-3">
           <div>
-            <h3 className="text-base font-semibold text-textColor">Postiz Publishing Engine API</h3>
-            <p className="text-xs text-gray-400">Automatically uses your existing organization session, social channels, and Temporal scheduler.</p>
+            <h3 className="text-base font-semibold text-textColor">SocialAI Publishing Engine API</h3>
+            <p className="text-xs text-gray-400">Automatically uses your organization session, connected social channels, and Temporal scheduler.</p>
           </div>
           <span className={`px-3 py-1 rounded-full text-xs font-medium ${badgeClass(postizApi?.status)}`}>
             {postizApi?.status || 'connected'}
