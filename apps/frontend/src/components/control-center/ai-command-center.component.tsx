@@ -12,9 +12,10 @@ const EXAMPLE_PROMPTS = [
 ];
 
 const CLAUDE_MODELS = [
-  { id: 'claude-sonnet-4-20250514', label: 'Claude Sonnet 4' },
-  { id: 'claude-3-7-sonnet-latest', label: 'Claude 3.7 Sonnet' },
-  { id: 'claude-3-5-haiku-latest', label: 'Claude 3.5 Haiku' },
+  { id: 'claude-sonnet-5-6', label: 'Claude Sonnet 5.6' },
+  { id: 'claude-opus-5-6', label: 'Claude Opus 5.6' },
+  { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5' },
+  { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' },
 ];
 
 export const AiCommandCenterComponent: React.FC = () => {

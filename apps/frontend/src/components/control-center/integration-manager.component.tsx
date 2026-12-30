@@ -259,9 +259,10 @@ export const IntegrationManagerComponent: React.FC = () => {
               onChange={(e) => setClaudeModel(e.target.value)}
               className="w-full rounded-lg border border-tableBorder bg-newBgColorInner px-3 py-2 text-sm text-textColor"
             >
-              <option value="claude-sonnet-4-20250514">claude-sonnet-4-20250514 (Recommended)</option>
-              <option value="claude-3-7-sonnet-latest">claude-3-7-sonnet-latest</option>
-              <option value="claude-3-5-haiku-latest">claude-3-5-haiku-latest (Fast)</option>
+              <option value="claude-sonnet-5-6">claude-sonnet-5-6 (Recommended)</option>
+              <option value="claude-opus-5-6">claude-opus-5-6</option>
+              <option value="claude-haiku-5-5">claude-haiku-5-5 (Fast)</option>
+              <option value="claude-sonnet-5-5">claude-sonnet-5-5</option>
             </select>
           </div>
           <div>
