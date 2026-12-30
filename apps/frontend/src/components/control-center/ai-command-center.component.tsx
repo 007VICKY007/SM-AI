@@ -18,6 +18,233 @@ const CLAUDE_MODELS = [
   { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' },
 ];
 
+// Inline markdown parser: **bold**, *italic*, `code`
+function renderInline(text: string): React.ReactNode[] {
+  const parts: React.ReactNode[] = [];
+  const regex = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  let key = 0;
+
+  while ((match = regex.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      parts.push(text.slice(lastIndex, match.index));
+    }
+    const token = match[0];
+    if (token.startsWith('**') && token.endsWith('**')) {
+      parts.push(
+        <strong key={key++} className="font-semibold text-white">
+          {token.slice(2, -2)}
+        </strong>
+      );
+    } else if (token.startsWith('`') && token.endsWith('`')) {
+      parts.push(
+        <code
+          key={key++}
+          className="px-1.5 py-0.5 rounded-md bg-purple-500/15 border border-purple-500/30 text-purple-200 font-mono text-[12px]"
+        >
+          {token.slice(1, -1)}
+        </code>
+      );
+    } else if (token.startsWith('*') && token.endsWith('*')) {
+      parts.push(
+        <em key={key++} className="italic text-gray-200">
+          {token.slice(1, -1)}
+        </em>
+      );
+    }
+    lastIndex = regex.lastIndex;
+  }
+  if (lastIndex < text.length) {
+    parts.push(text.slice(lastIndex));
+  }
+  return parts;
+}
+
+// Clean rich Markdown renderer for headings, tables, lists, code blocks, paragraphs
+const RichMarkdown: React.FC<{ content: string; typing?: boolean }> = ({ content, typing }) => {
+  const lines = content.split(/\r?\n/);
+  const blocks: React.ReactNode[] = [];
+  let i = 0;
+  let key = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+
+    // Skip blank lines
+    if (!line.trim()) {
+      i++;
+      continue;
+    }
+
+    // Fenced code block
+    if (line.trim().startsWith('```')) {
+      const codeLines: string[] = [];
+      i++;
+      while (i < lines.length && !lines[i].trim().startsWith('```')) {
+        codeLines.push(lines[i]);
+        i++;
+      }
+      i++;
+      blocks.push(
+        <pre
+          key={key++}
+          className="my-2.5 p-3 rounded-xl bg-[#111116] border border-[#2d2d38] overflow-x-auto text-xs font-mono text-purple-100 leading-relaxed"
+        >
+          <code>{codeLines.join('\n')}</code>
+        </pre>
+      );
+      continue;
+    }
+
+    // Markdown table
+    if (line.trim().startsWith('|') && i + 1 < lines.length && /^\s*\|[\s:-]+\|/.test(lines[i + 1])) {
+      const parseRow = (row: string) =>
+        row
+          .trim()
+          .replace(/^\|/, '')
+          .replace(/\|$/, '')
+          .split('|')
+          .map((c) => c.trim());
+      const headers = parseRow(line);
+      i += 2;
+      const rows: string[][] = [];
+      while (i < lines.length && lines[i].trim().startsWith('|')) {
+        rows.push(parseRow(lines[i]));
+        i++;
+      }
+      blocks.push(
+        <div key={key++} className="my-3 overflow-x-auto rounded-xl border border-[#2f2f3c] bg-[#141419]">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="bg-purple-500/10 border-b border-[#2f2f3c]">
+                {headers.map((h, hi) => (
+                  <th key={hi} className="px-3.5 py-2.5 font-semibold text-purple-200">
+                    {renderInline(h)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r, ri) => (
+                <tr key={ri} className="border-b border-[#252530] last:border-0 hover:bg-white/[0.02]">
+                  {r.map((cell, ci) => (
+                    <td key={ci} className="px-3.5 py-2 text-gray-200">
+                      {renderInline(cell)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+      continue;
+    }
+
+    // Headings
+    const headingMatch = line.match(/^(#{1,3})\s+(.*)$/);
+    if (headingMatch) {
+      const level = headingMatch[1].length;
+      const cls =
+        level === 1
+          ? 'text-base font-bold text-white mt-3 mb-1.5'
+          : level === 2
+          ? 'text-sm font-bold text-white mt-3 mb-1'
+          : 'text-sm font-semibold text-purple-200 mt-2.5 mb-1';
+      blocks.push(
+        <div key={key++} className={cls}>
+          {renderInline(headingMatch[2])}
+        </div>
+      );
+      i++;
+      continue;
+    }
+
+    // Bullet list
+    if (/^\s*[-*•]\s+/.test(line)) {
+      const items: string[] = [];
+      while (i < lines.length && /^\s*[-*•]\s+/.test(lines[i])) {
+        items.push(lines[i].replace(/^\s*[-*•]\s+/, ''));
+        i++;
+      }
+      blocks.push(
+        <ul key={key++} className="my-2 space-y-1.5 pl-1">
+          {items.map((item, idx) => (
+            <li key={idx} className="flex items-start gap-2.5 text-[13.5px] leading-relaxed text-gray-200">
+              <span className="mt-[7px] w-1.5 h-1.5 rounded-full bg-purple-400 shrink-0" />
+              <span>{renderInline(item)}</span>
+            </li>
+          ))}
+        </ul>
+      );
+      continue;
+    }
+
+    // Numbered list
+    if (/^\s*\d+\.\s+/.test(line)) {
+      const items: string[] = [];
+      while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+        items.push(lines[i].replace(/^\s*\d+\.\s+/, ''));
+        i++;
+      }
+      blocks.push(
+        <ol key={key++} className="my-2 space-y-1.5 pl-1">
+          {items.map((item, idx) => (
+            <li key={idx} className="flex items-start gap-2.5 text-[13.5px] leading-relaxed text-gray-200">
+              <span className="text-xs font-semibold text-purple-300 mt-[2px] min-w-[18px]">{idx + 1}.</span>
+              <span>{renderInline(item)}</span>
+            </li>
+          ))}
+        </ol>
+      );
+      continue;
+    }
+
+    // Paragraph
+    blocks.push(
+      <p key={key++} className="my-1.5 text-[13.5px] leading-relaxed text-gray-200">
+        {renderInline(line)}
+      </p>
+    );
+    i++;
+  }
+
+  return (
+    <div className="space-y-0.5">
+      {blocks}
+      {typing && (
+        <span className="inline-block w-2 h-4 ml-0.5 align-middle bg-purple-400 animate-pulse rounded-sm" />
+      )}
+    </div>
+  );
+};
+
+// Smooth letter-by-letter animated assistant message
+const AnimatedAssistantContent: React.FC<{ content: string; animate: boolean }> = ({ content, animate }) => {
+  const [shownLen, setShownLen] = useState(animate ? 0 : content.length);
+
+  useEffect(() => {
+    if (!animate) {
+      setShownLen(content.length);
+      return;
+    }
+    setShownLen(0);
+    let pos = 0;
+    const step = Math.max(2, Math.ceil(content.length / 90));
+    const timer = window.setInterval(() => {
+      pos = Math.min(content.length, pos + step);
+      setShownLen(pos);
+      if (pos >= content.length) {
+        window.clearInterval(timer);
+      }
+    }, 16);
+    return () => window.clearInterval(timer);
+  }, [content, animate]);
+
+  return <RichMarkdown content={content.slice(0, shownLen)} typing={animate && shownLen < content.length} />;
+};
+
 export const AiCommandCenterComponent: React.FC = () => {
   const fetch = useFetch();
   const toast = useToaster();
@@ -52,6 +279,12 @@ export const AiCommandCenterComponent: React.FC = () => {
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const [animatedMsgId, setAnimatedMsgId] = useState<string | null>(null);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, sending]);
 
   const loadOverview = useCallback(async () => {
     const res = await fetch('/integration-manager/overview');
@@ -254,6 +487,7 @@ export const AiCommandCenterComponent: React.FC = () => {
       if (!res.ok) throw new Error(data.message || data.error || 'Claude request failed');
 
       setActiveConvId(data.conversationId);
+      setAnimatedMsgId(data.message?.id || null);
       setMessages((prev) => [...prev, data.message]);
       await loadConversations();
       await loadDrafts();
@@ -388,35 +622,90 @@ export const AiCommandCenterComponent: React.FC = () => {
                   </div>
                 </div>
               ) : (
-                messages.map((m) => (
-                  <div key={m.id} className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}>
+                <>
+                  {messages.map((m) => (
                     <div
-                      className={`max-w-[82%] rounded-2xl px-4 py-3 text-sm whitespace-pre-wrap ${
-                        m.role === 'user' ? 'bg-btnPrimary text-white' : 'bg-newBgColor border border-tableBorder text-textColor'
-                      }`}
+                      key={m.id}
+                      className={`flex flex-col transition-all duration-300 ${m.role === 'user' ? 'items-end' : 'items-start'}`}
                     >
-                      {m.content}
-                      {m.attachments?.length > 0 && (
-                        <div className="mt-2 flex flex-wrap gap-1.5">
-                          {m.attachments.map((att: any, idx: number) => (
-                            <span key={idx} className="px-2 py-0.5 rounded-md bg-black/25 text-[11px]">
-                              📎 {att.name || att.url}
-                            </span>
-                          ))}
+                      {m.role === 'user' ? (
+                        <div className="max-w-[78%] rounded-2xl rounded-br-sm px-4 py-3 text-sm whitespace-pre-wrap bg-gradient-to-r from-[#6d28d9] to-[#7c3aed] text-white shadow-md">
+                          {m.content}
+                          {m.attachments?.length > 0 && (
+                            <div className="mt-2 flex flex-wrap gap-1.5">
+                              {m.attachments.map((att: any, idx: number) => (
+                                <span key={idx} className="px-2 py-0.5 rounded-md bg-black/25 text-[11px]">
+                                  📎 {att.name || att.url}
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </div>
-                      )}
-                      {m.toolCalls?.length > 0 && (
-                        <div className="mt-3 pt-2 border-t border-tableBorder flex flex-wrap gap-1.5">
-                          {m.toolCalls.map((tc: any, idx: number) => (
-                            <span key={idx} className="px-2 py-0.5 rounded bg-purple-500/20 border border-purple-500/40 text-[11px] font-mono text-purple-200">
-                              MCP: {tc.name}
-                            </span>
-                          ))}
+                      ) : (
+                        <div className="max-w-[88%] rounded-2xl rounded-tl-sm px-5 py-4 bg-[#18181f] border border-[#2d2d3a] text-textColor shadow-lg">
+                          <div className="flex items-center justify-between gap-3 mb-2.5 pb-2 border-b border-[#262632]">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className="w-6 h-6 rounded-lg flex items-center justify-center text-[10px] font-extrabold text-white"
+                                style={{ background: 'linear-gradient(135deg,#6d28d9,#ec4899)' }}
+                              >
+                                AI
+                              </span>
+                              <span className="text-xs font-semibold text-white">SMCC-AI</span>
+                              <span className="text-[11px] text-gray-400">· {selectedModel}</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard?.writeText(m.content || '');
+                                toast.show('Response copied!');
+                              }}
+                              className="text-[11px] text-gray-400 hover:text-white px-2 py-0.5 rounded-md hover:bg-white/5 transition"
+                            >
+                              Copy
+                            </button>
+                          </div>
+
+                          <AnimatedAssistantContent
+                            content={m.content || ''}
+                            animate={animatedMsgId === m.id}
+                          />
+
+                          {m.toolCalls?.length > 0 && (
+                            <div className="mt-3.5 pt-2.5 border-t border-[#262632] flex flex-wrap items-center gap-1.5">
+                              <span className="text-[10px] uppercase tracking-wider text-gray-400 mr-1">Tools used:</span>
+                              {m.toolCalls.map((tc: any, idx: number) => (
+                                <span
+                                  key={idx}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-purple-500/15 border border-purple-500/35 text-[11px] font-mono text-purple-200"
+                                >
+                                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                                  {tc.name}
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
-                  </div>
-                ))
+                  ))}
+
+                  {sending && (
+                    <div className="flex items-start">
+                      <div className="rounded-2xl rounded-tl-sm px-5 py-4 bg-[#18181f] border border-purple-500/35 shadow-lg flex items-center gap-3">
+                        <div className="flex gap-1.5">
+                          <span className="w-2 h-2 rounded-full bg-purple-400 animate-bounce" style={{ animationDelay: '0ms' }} />
+                          <span className="w-2 h-2 rounded-full bg-pink-400 animate-bounce" style={{ animationDelay: '150ms' }} />
+                          <span className="w-2 h-2 rounded-full bg-purple-300 animate-bounce" style={{ animationDelay: '300ms' }} />
+                        </div>
+                        <span className="text-xs text-purple-200 animate-pulse">
+                          SMCC-AI is thinking &amp; running MCP tools...
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                  <div ref={chatEndRef} />
+                </>
               )}
             </div>
 
