@@ -4,7 +4,7 @@ import { AiCommandCenterComponent } from '@gitroom/frontend/components/control-c
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: 'SocialAI Control Center — AI Command Center',
+  title: 'SMCC-AI Command Center',
   description: 'Claude AI Command Center and Human Approval Center',
 };
 

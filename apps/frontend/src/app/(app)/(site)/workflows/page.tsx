@@ -4,7 +4,7 @@ import { WorkflowMonitorComponent } from '@gitroom/frontend/components/control-c
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: 'SocialAI Control Center — Workflow Monitor',
+  title: 'SMCC-AI Workflows',
   description: 'Live n8n workflow execution monitor',
 };
 
