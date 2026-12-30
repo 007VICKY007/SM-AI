@@ -1,6 +1,6 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { Request, Response } from 'express';
-import { timingSafeEqual } from 'crypto';
+import { createHash, timingSafeEqual } from 'crypto';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
@@ -51,14 +51,20 @@ export class RemoteMcpService {
       throw new UnauthorizedException('Missing Bearer token or x-api-key header for /mcp.');
     }
 
-    const configuredToken = (process.env.MCP_AUTH_TOKEN || '').trim();
-    if (configuredToken && safeCompare(token, configuredToken)) {
+    const configuredHash = (process.env.MCP_AUTH_TOKEN_HASH || '').trim().toLowerCase();
+    const configuredPlain = (process.env.MCP_AUTH_TOKEN || '').trim();
+    const incomingHash = createHash('sha256').update(token, 'utf8').digest('hex');
+
+    if (
+      (configuredHash && safeCompare(incomingHash, configuredHash)) ||
+      (configuredPlain && safeCompare(token, configuredPlain))
+    ) {
       const envOrgId = (process.env.MCP_ORGANIZATION_ID || '').trim();
       const org = envOrgId
         ? await this.prisma.organization.findFirst({ where: { id: envOrgId, deletedAt: null } })
         : await this.prisma.organization.findFirst({ where: { deletedAt: null }, orderBy: { createdAt: 'asc' } });
-      if (!org) throw new UnauthorizedException('No active organization found for MCP_AUTH_TOKEN.');
-      return { organizationId: org.id, actorId: 'remote_mcp_token' };
+      if (!org) throw new UnauthorizedException('No active organization found for MCP API key.');
+      return { organizationId: org.id, actorId: 'claude_web_mcp_key' };
     }
 
     const orgByKey = await this.prisma.organization.findFirst({
