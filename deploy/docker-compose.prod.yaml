@@ -1,0 +1,102 @@
+services:
+  caddy:
+    image: caddy:2-alpine
+    container_name: smcc-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      - smcc-network
+    depends_on:
+      - smcc-backend
+      - smcc-frontend
+
+  smcc-frontend:
+    build:
+      context: ..
+      dockerfile: Dockerfile.dev
+    container_name: smcc-frontend
+    restart: unless-stopped
+    command: pnpm --filter ./apps/frontend run start
+    env_file:
+      - .env.production
+    expose:
+      - "4200"
+    networks:
+      - smcc-network
+    depends_on:
+      smcc-backend:
+        condition: service_healthy
+
+  smcc-backend:
+    build:
+      context: ..
+      dockerfile: Dockerfile.dev
+    container_name: smcc-backend
+    restart: unless-stopped
+    command: sh -c "pnpm run prisma-db-push && pnpm --filter ./apps/backend run start"
+    env_file:
+      - .env.production
+    expose:
+      - "4100"
+    networks:
+      - smcc-network
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4100/auth/can-register || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    depends_on:
+      smcc-postgres:
+        condition: service_healthy
+      smcc-redis:
+        condition: service_healthy
+
+  smcc-postgres:
+    image: postgres:17-alpine
+    container_name: smcc-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-smcc_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.production}
+      POSTGRES_DB: ${POSTGRES_DB:-smcc_prod}
+    volumes:
+      - smcc-postgres-data:/var/lib/postgresql/data
+    networks:
+      - smcc-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-smcc_user} -d ${POSTGRES_DB:-smcc_prod}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  smcc-redis:
+    image: redis:7.2-alpine
+    container_name: smcc-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes:
+      - smcc-redis-data:/data
+    networks:
+      - smcc-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  smcc-postgres-data:
+  smcc-redis-data:
+  caddy-data:
+  caddy-config:
+
+networks:
+  smcc-network:
+    driver: bridge

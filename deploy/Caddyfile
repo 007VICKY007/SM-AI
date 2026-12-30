@@ -1,0 +1,28 @@
+{$APP_DOMAIN:app.yourdomain.com} {
+  encode zstd gzip
+
+  header {
+    Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+    X-Content-Type-Options "nosniff"
+    X-Frame-Options "SAMEORIGIN"
+    Referrer-Policy "strict-origin-when-cross-origin"
+  }
+
+  # Secure Remote MCP endpoint (Streamable HTTP SSE)
+  handle /mcp {
+    rewrite * /smcc-mcp
+    reverse_proxy smcc-backend:4100 {
+      flush_interval -1
+    }
+  }
+
+  # Backend REST API
+  handle_path /api/* {
+    reverse_proxy smcc-backend:4100
+  }
+
+  # Next.js Light-Mode Frontend
+  handle {
+    reverse_proxy smcc-frontend:4200
+  }
+}

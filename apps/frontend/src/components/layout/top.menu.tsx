@@ -43,6 +43,27 @@ export const useMenuItem = () => {
       path: '/launches',
     },
     {
+      name: 'Bulk Studio',
+      icon: (
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="21"
+          height="21"
+          viewBox="0 0 24 24"
+          fill="none"
+        >
+          <path
+            d="M4 16V18C4 19.1046 4.89543 20 6 20H18C19.1046 20 20 19.1046 20 18V16M12 4V14M12 4L8 8M12 4L16 8"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ),
+      path: '/bulk-studio',
+    },
+    {
       name: 'AI Center',
       icon: (
         <svg
@@ -65,6 +86,7 @@ export const useMenuItem = () => {
     },
     {
       name: 'Workflows',
+      role: ['SUPERADMIN', 'ADMIN'],
       icon: (
         <svg
           xmlns="http://www.w3.org/2000/svg"
@@ -83,6 +105,28 @@ export const useMenuItem = () => {
         </svg>
       ),
       path: '/workflows',
+    },
+    {
+      name: 'Owner',
+      role: ['SUPERADMIN'],
+      icon: (
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="21"
+          height="21"
+          viewBox="0 0 24 24"
+          fill="none"
+        >
+          <path
+            d="M12 2L4 5V11C4 16.52 7.41 21.62 12 23C16.59 21.62 20 16.52 20 11V5L12 2Z"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ),
+      path: '/owner-control',
     },
     {
       name: t('analytics', 'Analytics'),

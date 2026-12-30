@@ -60,9 +60,11 @@ import { StripeController } from '@gitroom/backend/api/routes/stripe.controller'
 import { IntegrationManagerController } from '@gitroom/backend/api/routes/integration-manager.controller';
 import { IntegrationManagerCallbackController } from '@gitroom/backend/api/routes/integration-manager-callback.controller';
 import { RemoteMcpController } from '@gitroom/backend/api/routes/remote-mcp.controller';
+import { OwnerControlController } from '@gitroom/backend/api/routes/owner-control.controller';
 import { IntegrationManagerService } from '@gitroom/backend/services/control-center/integration-manager.service';
 import { AiCommandCenterService } from '@gitroom/backend/services/control-center/ai-command-center.service';
 import { RemoteMcpService } from '@gitroom/backend/services/control-center/remote-mcp.service';
+import { OwnerControlService } from '@gitroom/backend/services/control-center/owner-control.service';
 
 const authenticatedController = [
   UsersController,
@@ -87,6 +89,7 @@ const authenticatedController = [
   AnnouncementsController,
   AdminController,
   IntegrationManagerController,
+  OwnerControlController,
 ];
 @Module({
   imports: [UploadModule],
@@ -139,6 +142,7 @@ const authenticatedController = [
     IntegrationManagerService,
     AiCommandCenterService,
     RemoteMcpService,
+    OwnerControlService,
   ],
   get exports() {
     return [...this.imports, ...this.providers];
